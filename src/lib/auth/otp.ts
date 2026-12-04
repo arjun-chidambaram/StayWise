@@ -1,24 +1,3 @@
-/**
- * Generate a high-entropy random password for passwordless Supabase auth.signUp()
- * registration. Users authenticate exclusively with 6-digit email OTPs and never
- * create or enter passwords.
- */
-export function generateEphemeralSignupPassword(): string {
-  const bytes = new Uint8Array(24);
-  if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    throw new Error("Secure random generator is unavailable in this browser.");
-  }
-
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
-  let token = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    token += chars[bytes[i] % chars.length];
-  }
-  return `${token}Aa1!`;
-}
-
 export function formatOtpRequestError(
   rawMessage: string,
   mode: "login" | "signup",
@@ -35,15 +14,6 @@ export function formatOtpRequestError(
     (msg.includes("signups not allowed") || msg.includes("user not found"))
   ) {
     return `No STAYWISE account found for ${email}. Use "Create a business workspace" to register first.`;
-  }
-
-  if (
-    mode === "signup" &&
-    (msg.includes("already registered") ||
-      msg.includes("already exists") ||
-      msg.includes("user_already_exists"))
-  ) {
-    return `An account with ${email} already exists. Please sign in to receive a 6-digit login code.`;
   }
 
   if (

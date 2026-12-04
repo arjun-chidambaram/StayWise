@@ -131,7 +131,7 @@ export async function POST(request: Request) {
         entity_id: createdBiz.id,
         summary: `Initialized workspace "${business_name}"`,
       });
-    } else if (existingBiz.name !== business_name) {
+    } else if (!existingBiz.name?.trim()) {
       await supabase
         .from("businesses")
         .update({ name: business_name })

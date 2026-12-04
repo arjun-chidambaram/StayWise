@@ -9,11 +9,7 @@ import { OtpVerificationForm } from "@/components/auth/otp-verification-form";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import {
-  formatOtpRequestError,
-  formatOtpVerifyError,
-  generateEphemeralSignupPassword,
-} from "@/lib/auth/otp";
+import { formatOtpRequestError, formatOtpVerifyError } from "@/lib/auth/otp";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -38,10 +34,10 @@ export default function SignupPage() {
 
     const cleanEmail = email.trim();
     try {
-      const { data, error: otpErr } = await supabase.auth.signUp({
+      const { error: otpErr } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
-        password: generateEphemeralSignupPassword(),
         options: {
+          shouldCreateUser: true,
           data: {
             full_name: fullName.trim(),
             business_name: businessName.trim(),
@@ -53,27 +49,6 @@ export default function SignupPage() {
         return {
           ok: false,
           error: formatOtpRequestError(otpErr.message, "signup", cleanEmail),
-        };
-      }
-
-      // When email confirmation is enabled, Supabase returns an obfuscated user
-      // with empty identities if the email is already registered and confirmed.
-      if (
-        data.user &&
-        Array.isArray(data.user.identities) &&
-        data.user.identities.length === 0
-      ) {
-        return {
-          ok: false,
-          error: `An account with ${cleanEmail} already exists. Please sign in to receive a 6-digit login code.`,
-        };
-      }
-
-      if (data.session) {
-        return {
-          ok: false,
-          error:
-            "Email OTP verification is required before creating a workspace. Enable Confirm Email in Supabase Auth settings.",
         };
       }
 
@@ -138,7 +113,7 @@ export default function SignupPage() {
       const { data, error: verifyErr } = await supabase.auth.verifyOtp({
         email: email.trim(),
         token,
-        type: "signup",
+        type: "email",
       });
 
       if (verifyErr || !data.session) {
@@ -188,36 +163,16 @@ export default function SignupPage() {
   const handleResendOtp = async () => {
     setError(null);
     setInfoMessage(null);
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setError("Supabase client is unavailable.");
-      return;
-    }
-
     const cleanEmail = email.trim();
     setResending(true);
-    try {
-      const { error: resendErr } = await supabase.auth.resend({
-        type: "signup",
-        email: cleanEmail,
-      });
-      setResending(false);
+    const res = await sendSignupOtp();
+    setResending(false);
 
-      if (resendErr) {
-        setError(formatOtpRequestError(resendErr.message, "signup", cleanEmail));
-        return;
-      }
-      setInfoMessage(`A new 6-digit verification code was sent to ${cleanEmail}.`);
-    } catch (err) {
-      setResending(false);
-      setError(
-        formatOtpRequestError(
-          err instanceof Error ? err.message : "Network error",
-          "signup",
-          cleanEmail
-        )
-      );
+    if (!res.ok) {
+      setError(res.error || "Please wait and try again.");
+      return;
     }
+    setInfoMessage(`A new 6-digit verification code was sent to ${cleanEmail}.`);
   };
 
   return (
