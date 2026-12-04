@@ -1,26 +1,111 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-workspace: #E9EEF3;
+  --bg-offwhite: #FAFBFC;
+  --bg-card: #FFFFFF;
+  --navy-executive: #26364A;
+  --navy-midnight: #101827;
+  --slate-blue: #40536A;
+  --teal-muted: #168C83;
+  --indigo-soft: #6575B8;
+  --amber-warm: #D69A45;
+  --steel-grey: #64748B;
+  --border-subtle: #D8E0E8;
+  --risk-low-text: #15803D;
+  --risk-low-bg: #DCFCE7;
+  --risk-med-text: #B45309;
+  --risk-med-bg: #FEF3C7;
+  --risk-high-text: #B91C1C;
+  --risk-high-bg: #FEE2E2;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--bg-workspace);
+  --color-foreground: var(--navy-midnight);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
 }
 
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-offwhite);
+  color: var(--navy-midnight);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+/* Accessible Focus Ring (WCAG 2.2 AA) */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--teal-muted);
+  outline-offset: 2px;
+}
+
+/* Visually hidden utility for screen readers & skip links */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Native <dialog> modal scroll containment (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  padding: 0;
+  background: var(--bg-card);
+  color: var(--navy-midnight);
+  box-shadow: 0 20px 25px -5px rgb(16 24 39 / 0.14), 0 8px 10px -6px rgb(16 24 39 / 0.08);
+  max-width: min(92vw, 36rem);
+  width: 100%;
+}
+
+dialog::backdrop {
+  background: rgb(16 24 39 / 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive table wrapper with container query support */
+.table-scroll-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+/* Print optimization for executive reports */
+@media print {
+  aside,
+  header[data-app-header="true"],
+  nav[aria-label="Primary"],
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #101827 !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+  }
 }

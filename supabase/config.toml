@@ -1,0 +1,12 @@
+# Supabase project configuration for STAYWISE
+# Configures 6-digit email OTP generation when using Supabase CLI
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback"]
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 3600
