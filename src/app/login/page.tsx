@@ -8,7 +8,7 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { OtpVerificationForm } from "@/components/auth/otp-verification-form";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { buildAuthCallbackUrl, isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -36,6 +36,7 @@ export default function LoginPage() {
       email: email.trim(),
       options: {
         shouldCreateUser: false,
+        emailRedirectTo: buildAuthCallbackUrl(),
       },
     });
 
