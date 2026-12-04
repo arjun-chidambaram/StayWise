@@ -106,6 +106,13 @@ export default function LoginPage() {
       return;
     }
 
+    document.cookie = "staywise_preview_mode=; path=/; max-age=0";
+    try {
+      localStorage.removeItem("staywise_preview_dataset_v1");
+    } catch {
+      // Ignore storage errors
+    }
+
     router.push("/dashboard");
     router.refresh();
   };

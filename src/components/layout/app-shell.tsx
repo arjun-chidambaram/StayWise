@@ -59,11 +59,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setSigningOut(true);
     try {
       document.cookie = "staywise_preview_mode=; path=/; max-age=0";
+      try {
+        localStorage.removeItem("staywise_preview_dataset_v1");
+      } catch {
+        // Ignore storage errors
+      }
       const supabase = createSupabaseBrowserClient();
       if (supabase) {
         await supabase.auth.signOut();
       }
-      router.push("/login");
+      router.replace("/login");
       router.refresh();
     } catch {
       pushToast({

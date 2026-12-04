@@ -22,6 +22,7 @@ import {
 import { buildLocalDemoRecords } from "@/lib/demo-data";
 import { buildReportSnapshot } from "@/lib/reports/builder";
 import { buildDeterministicNarrative } from "@/lib/ai/gemini";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const PREVIEW_STORAGE_KEY = "staywise_preview_dataset_v1";
 
@@ -222,6 +223,37 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [loadWorkspacePayload]);
+
+  const profileIdRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    profileIdRef.current = dataset?.profile.id ?? null;
+  }, [dataset?.profile.id]);
+
+  React.useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        profileIdRef.current = null;
+        setDataset(null);
+        setError(null);
+      } else if (
+        event === "SIGNED_IN" &&
+        session?.user?.id &&
+        profileIdRef.current &&
+        session.user.id !== profileIdRef.current
+      ) {
+        profileIdRef.current = session.user.id;
+        setDataset(null);
+        void refresh();
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [refresh]);
 
   const loadDemoData = React.useCallback(async () => {
     if (!dataset) return { ok: false, message: "Workspace not initialized." };

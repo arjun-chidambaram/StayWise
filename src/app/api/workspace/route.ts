@@ -26,11 +26,19 @@ export async function GET() {
     return NextResponse.json({ error: res.error.message, code: res.error.code }, { status: res.error.status });
   }
 
-  return NextResponse.json({
-    ...res.dataset,
-    businesses: res.businesses,
-    env,
-  });
+  return NextResponse.json(
+    {
+      ...res.dataset,
+      businesses: res.businesses,
+      env,
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, private",
+        Vary: "Cookie",
+      },
+    }
+  );
 }
 
 const updateWorkspaceSchema = z.object({
