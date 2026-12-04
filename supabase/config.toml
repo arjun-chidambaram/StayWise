@@ -10,3 +10,7 @@ enable_signup = true
 enable_confirmations = true
 otp_length = 6
 otp_expiry = 3600
+
+[auth.email.template.confirmation]
+subject = "Your STAYWISE Verification Code"
+content_path = "./supabase/templates/confirmation.html"

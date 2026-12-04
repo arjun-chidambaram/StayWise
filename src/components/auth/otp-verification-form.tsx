@@ -68,8 +68,8 @@ export function OtpVerificationForm({
         <div>
           <p className="font-semibold text-[#101827]">Check your inbox</p>
           <p className="mt-0.5 leading-relaxed">
-            We sent a 6-digit verification code to{" "}
-            <strong className="text-[#101827]">{email}</strong>.
+            We sent a 6-digit verification code to your email (
+            <strong className="text-[#101827]">{email}</strong>).
           </p>
         </div>
       </div>

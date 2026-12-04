@@ -8,7 +8,8 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { OtpVerificationForm } from "@/components/auth/otp-verification-form";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { buildAuthCallbackUrl, isSupabaseConfigured } from "@/lib/supabase/config";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { formatOtpRequestError, formatOtpVerifyError } from "@/lib/auth/otp";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -32,26 +33,33 @@ export default function LoginPage() {
       return { ok: false, error: "Supabase client is unavailable." };
     }
 
-    const { error: authErr } = await supabase.auth.signInWithOtp({
-      email: email.trim(),
-      options: {
-        shouldCreateUser: false,
-        emailRedirectTo: buildAuthCallbackUrl(),
-      },
-    });
+    const cleanEmail = email.trim();
+    try {
+      const { error: authErr } = await supabase.auth.signInWithOtp({
+        email: cleanEmail,
+        options: {
+          shouldCreateUser: false,
+        },
+      });
 
-    if (authErr) {
-      const msg = authErr.message.toLowerCase();
-      if (msg.includes("signups not allowed") || msg.includes("user not found")) {
+      if (authErr) {
         return {
           ok: false,
-          error: `No STAYWISE account found for ${email.trim()}. Use "Create a business workspace" to register first.`,
+          error: formatOtpRequestError(authErr.message, "login", cleanEmail),
         };
       }
-      return { ok: false, error: authErr.message };
-    }
 
-    return { ok: true };
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatOtpRequestError(
+          err instanceof Error ? err.message : "Network error",
+          "login",
+          cleanEmail
+        ),
+      };
+    }
   };
 
   const handleRequestOtp = async (e: React.FormEvent) => {
@@ -92,29 +100,34 @@ export default function LoginPage() {
     if (!supabase) return;
 
     setVerifying(true);
-    const { data, error: verifyErr } = await supabase.auth.verifyOtp({
-      email: email.trim(),
-      token,
-      type: "email",
-    });
-    setVerifying(false);
-
-    if (verifyErr || !data.session) {
-      setError(
-        verifyErr?.message || "Invalid or expired code. Please request a new 6-digit code."
-      );
-      return;
-    }
-
-    document.cookie = "staywise_preview_mode=; path=/; max-age=0";
     try {
-      localStorage.removeItem("staywise_preview_dataset_v1");
-    } catch {
-      // Ignore storage errors
-    }
+      const { data, error: verifyErr } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token,
+        type: "email",
+      });
+      setVerifying(false);
 
-    router.push("/dashboard");
-    router.refresh();
+      if (verifyErr || !data.session) {
+        setError(formatOtpVerifyError(verifyErr?.message || ""));
+        return;
+      }
+
+      document.cookie = "staywise_preview_mode=; path=/; max-age=0";
+      try {
+        localStorage.removeItem("staywise_preview_dataset_v1");
+      } catch {
+        // Ignore storage errors
+      }
+
+      router.push("/dashboard");
+      router.refresh();
+    } catch (err) {
+      setVerifying(false);
+      setError(
+        formatOtpVerifyError(err instanceof Error ? err.message : "Network error")
+      );
+    }
   };
 
   const handleResendOtp = async () => {

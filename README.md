@@ -51,7 +51,7 @@ Optional server-side integration (the app functions cleanly with deterministic f
 
 1. Create a Supabase project at [supabase.com](https://supabase.com).
 2. In the **Supabase SQL Editor**, run [`supabase/migrations/001_initial_schema.sql`](supabase/migrations/001_initial_schema.sql) (if upgrading an earlier schema, also run [`supabase/migrations/003_fix_table_grants_and_rls.sql`](supabase/migrations/003_fix_table_grants_and_rls.sql)).
-3. In **Authentication -> Email Templates -> Magic Link**, ensure the template includes `{{ .Token }}`, and under **Authentication -> Providers -> Email**, set **Email OTP Length** to **6** so users receive a 6-digit OTP code for passwordless signup and sign-in.
+3. In **Authentication -> Email Templates**, update BOTH **Confirm signup** (template in [`supabase/templates/confirmation.html`](supabase/templates/confirmation.html)) and **Magic Link** to display `{{ .Token }}` instead of `{{ .ConfirmationURL }}`, and under **Authentication -> Providers -> Email**, ensure **Confirm email** is enabled and **Email OTP Length** is **6** so both signup and sign-in send a 6-digit OTP code.
 4. In **Authentication -> URL Configuration**, add:
    - Site URL: `http://localhost:3000` (or your production Vercel URL)
    - Redirect URLs: `http://localhost:3000/auth/callback` and `https://your-domain.vercel.app/auth/callback`

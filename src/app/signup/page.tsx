@@ -8,7 +8,12 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { OtpVerificationForm } from "@/components/auth/otp-verification-form";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { buildAuthCallbackUrl, isSupabaseConfigured } from "@/lib/supabase/config";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import {
+  formatOtpRequestError,
+  formatOtpVerifyError,
+  generateEphemeralSignupPassword,
+} from "@/lib/auth/otp";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -32,23 +37,57 @@ export default function SignupPage() {
     }
 
     const cleanEmail = email.trim();
-    const { error: otpErr } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: {
-        shouldCreateUser: true,
-        emailRedirectTo: buildAuthCallbackUrl(),
-        data: {
-          full_name: fullName.trim(),
-          business_name: businessName.trim(),
+    try {
+      const { data, error: otpErr } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: generateEphemeralSignupPassword(),
+        options: {
+          data: {
+            full_name: fullName.trim(),
+            business_name: businessName.trim(),
+          },
         },
-      },
-    });
+      });
 
-    if (otpErr) {
-      return { ok: false, error: otpErr.message };
+      if (otpErr) {
+        return {
+          ok: false,
+          error: formatOtpRequestError(otpErr.message, "signup", cleanEmail),
+        };
+      }
+
+      // When email confirmation is enabled, Supabase returns an obfuscated user
+      // with empty identities if the email is already registered and confirmed.
+      if (
+        data.user &&
+        Array.isArray(data.user.identities) &&
+        data.user.identities.length === 0
+      ) {
+        return {
+          ok: false,
+          error: `An account with ${cleanEmail} already exists. Please sign in to receive a 6-digit login code.`,
+        };
+      }
+
+      if (data.session) {
+        return {
+          ok: false,
+          error:
+            "Email OTP verification is required before creating a workspace. Enable Confirm Email in Supabase Auth settings.",
+        };
+      }
+
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatOtpRequestError(
+          err instanceof Error ? err.message : "Network error",
+          "signup",
+          cleanEmail
+        ),
+      };
     }
-
-    return { ok: true };
   };
 
   const handleRequestOtp = async (e: React.FormEvent) => {
@@ -95,66 +134,90 @@ export default function SignupPage() {
     if (!supabase) return;
 
     setVerifying(true);
-    const { data, error: verifyErr } = await supabase.auth.verifyOtp({
-      email: email.trim(),
-      token,
-      type: "email",
-    });
-
-    if (verifyErr || !data.session) {
-      setVerifying(false);
-      setError(
-        verifyErr?.message || "Verification failed. Please request a new 6-digit code."
-      );
-      return;
-    }
-
-    // Create profile and workspace ONLY after successful OTP verification
-    const initRes = await fetch("/api/auth/initialize-workspace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        full_name: fullName.trim(),
-        business_name: businessName.trim(),
-      }),
-    });
-
-    if (!initRes.ok) {
-      const initBody = await initRes.json().catch(() => ({}));
-      setVerifying(false);
-      setError(
-        initBody.error ||
-          "Email verified, but workspace initialization failed. Please check database migrations."
-      );
-      return;
-    }
-
-    document.cookie = "staywise_preview_mode=; path=/; max-age=0";
     try {
-      localStorage.removeItem("staywise_preview_dataset_v1");
-    } catch {
-      // Ignore storage errors
-    }
+      const { data, error: verifyErr } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token,
+        type: "signup",
+      });
 
-    setVerifying(false);
-    router.push("/dashboard");
-    router.refresh();
+      if (verifyErr || !data.session) {
+        setVerifying(false);
+        setError(formatOtpVerifyError(verifyErr?.message || ""));
+        return;
+      }
+
+      // Create profile and workspace ONLY after successful OTP verification
+      const initRes = await fetch("/api/auth/initialize-workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          business_name: businessName.trim(),
+        }),
+      });
+
+      if (!initRes.ok) {
+        const initBody = await initRes.json().catch(() => ({}));
+        setVerifying(false);
+        setError(
+          initBody.error ||
+            "Email verified, but workspace initialization failed. Please check database migrations."
+        );
+        return;
+      }
+
+      document.cookie = "staywise_preview_mode=; path=/; max-age=0";
+      try {
+        localStorage.removeItem("staywise_preview_dataset_v1");
+      } catch {
+        // Ignore storage errors
+      }
+
+      setVerifying(false);
+      router.push("/dashboard");
+      router.refresh();
+    } catch (err) {
+      setVerifying(false);
+      setError(
+        formatOtpVerifyError(err instanceof Error ? err.message : "Network error")
+      );
+    }
   };
 
   const handleResendOtp = async () => {
     setError(null);
     setInfoMessage(null);
-    setResending(true);
-    const res = await sendSignupOtp();
-    setResending(false);
-
-    if (!res.ok) {
-      setError(
-        `Failed to resend code: ${res.error || "Please wait and try again."}`
-      );
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      setError("Supabase client is unavailable.");
       return;
     }
-    setInfoMessage(`A new 6-digit code was sent to ${email.trim()}.`);
+
+    const cleanEmail = email.trim();
+    setResending(true);
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: "signup",
+        email: cleanEmail,
+      });
+      setResending(false);
+
+      if (resendErr) {
+        setError(formatOtpRequestError(resendErr.message, "signup", cleanEmail));
+        return;
+      }
+      setInfoMessage(`A new 6-digit verification code was sent to ${cleanEmail}.`);
+    } catch (err) {
+      setResending(false);
+      setError(
+        formatOtpRequestError(
+          err instanceof Error ? err.message : "Network error",
+          "signup",
+          cleanEmail
+        )
+      );
+    }
   };
 
   return (
