@@ -7,8 +7,6 @@ import type {
 } from "@/types/staywise";
 import { roundTo } from "@/lib/utils";
 
-const GEMINI_TIMEOUT_MS = 18000;
-
 const NARRATIVE_JSON_SCHEMA = {
   type: "object",
   properties: {
@@ -30,6 +28,50 @@ const NARRATIVE_JSON_SCHEMA = {
     "agentVisibilityNote",
   ],
 };
+
+type GeminiCandidate = {
+  model: string;
+  thinkingLevel: "minimal" | "low";
+  timeoutMs: number;
+};
+
+// gemini-4-hydrogen defaults to "high" thinking which frequently exceeds serverless
+// response budgets on structured JSON summaries; explicitly constrain thinking_level
+// and fall back to gemini-3.5-flash-lite if the primary model errors or stalls.
+const GEMINI_CANDIDATES: GeminiCandidate[] = [
+  { model: "gemini-4-hydrogen", thinkingLevel: "low", timeoutMs: 12000 },
+  { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", timeoutMs: 10000 },
+];
+
+function extractGeminiErrorSummary(error: unknown): string {
+  if (!error || typeof error !== "object") {
+    return "Unknown Gemini error";
+  }
+  const errObj = error as {
+    name?: string;
+    message?: string;
+    status?: number;
+    statusCode?: number;
+  };
+  const status = errObj.status ?? errObj.statusCode;
+  if (errObj.name === "AbortError" || errObj.name === "ContinuationTimeoutError") {
+    return "Gemini request timed out";
+  }
+  const rawMsg = (errObj.message || "Unknown Gemini error").trim();
+  if (status && !rawMsg.startsWith(String(status))) {
+    return `HTTP ${status}: ${rawMsg}`;
+  }
+  return rawMsg;
+}
+
+function parseNarrativeJson(rawText: string): Partial<AINarrative> {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "");
+  return JSON.parse(cleaned) as Partial<AINarrative>;
+}
 
 export function buildDeterministicNarrative(
   businessName: string,
@@ -198,49 +240,83 @@ export async function generateAnalysisNarrative(params: {
       `GROUNDED DATA:\n${JSON.stringify(groundedContext, null, 2)}`,
     ].join("\n");
 
-    const interactionPromise = ai.interactions.create({
-      model: "gemini-4-hydrogen",
-      input: prompt,
-      store: false,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: NARRATIVE_JSON_SCHEMA,
-      },
-    });
+    let lastErrMsg = "Unknown Gemini error";
 
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Gemini request timed out")), GEMINI_TIMEOUT_MS)
-    );
+    for (const candidate of GEMINI_CANDIDATES) {
+      const controller = new AbortController();
+      const abortTimer = setTimeout(() => controller.abort(), candidate.timeoutMs);
 
-    const interaction = await Promise.race([interactionPromise, timeoutPromise]);
-    const rawText = interaction.output_text;
+      try {
+        const interaction = await ai.interactions.create(
+          {
+            model: candidate.model,
+            input: prompt,
+            store: false,
+            automatic_continuation: false,
+            generation_config: {
+              thinking_level: candidate.thinkingLevel,
+              thinking_summaries: "none",
+              max_output_tokens: 2048,
+            },
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: NARRATIVE_JSON_SCHEMA,
+            },
+          },
+          {
+            timeout_ms: candidate.timeoutMs,
+            retries: { strategy: "none" },
+            signal: controller.signal,
+          }
+        );
 
-    if (!rawText) {
-      throw new Error("Empty response from Gemini Interactions API");
-    }
+        const rawText = interaction.output_text;
+        if (!rawText) {
+          throw new Error("Empty response from Gemini Interactions API");
+        }
 
-    const parsed = JSON.parse(rawText) as Partial<AINarrative>;
-    if (!parsed.executiveSummary || !Array.isArray(parsed.mainFindings)) {
-      throw new Error("Malformed structured JSON from Gemini");
+        const parsed = parseNarrativeJson(rawText);
+        if (!parsed.executiveSummary || !Array.isArray(parsed.mainFindings)) {
+          throw new Error("Malformed structured JSON from Gemini");
+        }
+
+        return {
+          status: "gemini",
+          provider: candidate.model,
+          narrative: {
+            executiveSummary: parsed.executiveSummary,
+            mainFindings: parsed.mainFindings,
+            switchingReasons: parsed.switchingReasons || fallback.switchingReasons,
+            competitorAdvantages:
+              parsed.competitorAdvantages || fallback.competitorAdvantages,
+            retentionRecommendations:
+              parsed.retentionRecommendations || fallback.retentionRecommendations,
+            businessImplications:
+              parsed.businessImplications || fallback.businessImplications,
+            agentVisibilityNote:
+              parsed.agentVisibilityNote || fallback.agentVisibilityNote,
+          },
+        };
+      } catch (candidateError) {
+        lastErrMsg = extractGeminiErrorSummary(candidateError);
+        console.error(
+          `[STAYWISE Gemini] model=${candidate.model} thinking=${candidate.thinkingLevel} failed: ${lastErrMsg}`
+        );
+      } finally {
+        clearTimeout(abortTimer);
+      }
     }
 
     return {
-      status: "gemini",
-      provider: "gemini-4-hydrogen",
-      narrative: {
-        executiveSummary: parsed.executiveSummary,
-        mainFindings: parsed.mainFindings,
-        switchingReasons: parsed.switchingReasons || fallback.switchingReasons,
-        competitorAdvantages: parsed.competitorAdvantages || fallback.competitorAdvantages,
-        retentionRecommendations:
-          parsed.retentionRecommendations || fallback.retentionRecommendations,
-        businessImplications: parsed.businessImplications || fallback.businessImplications,
-        agentVisibilityNote: parsed.agentVisibilityNote || fallback.agentVisibilityNote,
-      },
+      status: "deterministic_fallback",
+      provider: null,
+      narrative: fallback,
+      notice: `Gemini AI narrative unavailable (${lastErrMsg}). Displaying deterministic narrative grounded in calculated scores.`,
     };
   } catch (error) {
-    const errMsg = error instanceof Error ? error.message : "Unknown Gemini error";
+    const errMsg = extractGeminiErrorSummary(error);
+    console.error(`[STAYWISE Gemini] unexpected failure: ${errMsg}`);
     return {
       status: "deterministic_fallback",
       provider: null,

@@ -8,6 +8,8 @@ import {
 import { generateAnalysisNarrative } from "@/lib/ai/gemini";
 import type { Brand, Customer } from "@/types/staywise";
 
+export const maxDuration = 30;
+
 export async function POST(request: Request) {
   const ctx = await requireAuthenticatedContext();
   if ("errorResponse" in ctx && ctx.errorResponse) return ctx.errorResponse;

@@ -6,6 +6,8 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { requireAuthenticatedContext } from "@/lib/server/workspace";
 import type { Brand, CustomerAnalysisResult } from "@/types/staywise";
 
+export const maxDuration = 30;
+
 const narrativeRequestSchema = z.object({
   businessName: z.string().trim().min(1),
   results: z.array(z.any()).min(1),
